@@ -127,6 +127,16 @@
    打開先向報價系統拿這張單填寫的內容（FormEdit.gs 的 ul_edit_info），可以改的欄位由報價系統決定；送出走 ul_edit_save。
    這一頁不存任何資料，也不能輸入帳號找訂單。 */
 var GAS = 'https://script.google.com/macros/s/AKfycby9AZR8omDhr08pY_HVevTKCxJNSo4nY-SIND5zjibmS_3oLZgsRKIgKs9u3X0AXymbXg/exec';
+/* 2026-12-23 先問新系統（台灣機房，1～2 秒）；它說做不了、沒回、連不上 → 照舊問報價系統。FN 留空字串＝全部照舊 */
+var FN = 'https://dea-order-view-1052252831198.asia-east1.run.app';
+function askFn(body, ms) {   // 回新系統的答案；做不了、沒回應 → null
+  if (!FN) return Promise.resolve(null);
+  var ctl = ('AbortController' in window) ? new AbortController() : null, timer = ctl ? setTimeout(function () { ctl.abort(); }, ms) : null;
+  return fetch(FN, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl ? ctl.signal : undefined, referrerPolicy: 'origin' })
+    .then(function (r) { if (!r.ok) throw new Error('fn ' + r.status); return r.json(); })
+    .then(function (j) { return j && !j.pass && typeof j.ok === 'boolean' ? j : (j && j.pass ? null : Promise.reject(new Error('fn'))); })
+    .finally(function () { if (timer) clearTimeout(timer); });
+}
 var token = new URLSearchParams(location.search).get('o') || '';
 var info = null, busy = false, pendingChanges = [];
 function $(id) { return document.getElementById(id); }
@@ -135,6 +145,11 @@ function setMsg(text, kind) { var m = $('msg'); m.textContent = text || ''; m.cl
 function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
 
 function api(body) {
+  // 送出：新系統沒回應時不知道有沒有收到 → 先請客人再按一次（第二次還是沒回應才改問報價系統）；看內容沒回應就照舊問報價系統
+  var save = body.action === 'ul_edit_save';
+  return askFn(body, save ? 28000 : 10000).then(null, function (e) { if (save && !api.tried) { api.tried = 1; throw e; } return null; }).then(function (j) { return j || gas(body); });
+}
+function gas(body) {
   var ctl = ('AbortController' in window) ? new AbortController() : null;
   var timer = ctl ? setTimeout(function () { ctl.abort(); }, 60000) : null;
   return fetch(GAS, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, signal: ctl ? ctl.signal : undefined, redirect: 'follow' })
